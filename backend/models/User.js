@@ -6,7 +6,10 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   displayName: { type: String, default: '', trim: true, maxlength: 40 },
   bio: { type: String, default: '', trim: true, maxlength: 280 },
-  avatarPath: { type: String, default: '' }
+  avatarPath: { type: String, default: '' },
+  role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
+  isBlocked: { type: Boolean, default: false, index: true },
+  blockedAt: { type: Date, default: null }
 }, { timestamps: true });
 
 userSchema.pre('save', async function() {

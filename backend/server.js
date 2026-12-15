@@ -9,6 +9,7 @@ const passport = require('passport');
 const fs = require('fs');
 const path = require('path');
 const { configurePassport } = require('./auth/passport');
+const { ensureAdminFromEnv } = require('./services/adminBootstrap');
 
 const authRoutes = require('./routes/apiAuth');
 const entryRoutes = require('./routes/entries');
@@ -17,6 +18,7 @@ const draftRoutes = require('./routes/drafts');
 const profileRoutes = require('./routes/profiles');
 const notificationRoutes = require('./routes/notifications');
 const socialRoutes = require('./routes/social');
+const adminRoutes = require('./routes/admin');
 
 function createApp(options) {
   configurePassport();
@@ -72,6 +74,7 @@ function createApp(options) {
   app.use('/api/drafts', draftRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/social', socialRoutes);
+  app.use('/api/admin', adminRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy API.' } }));
 
   if (fs.existsSync(frontendDist)) {
@@ -118,6 +121,7 @@ async function startServer() {
   if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required. Copy .env.example to .env and configure MongoDB.');
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.MONGO_DB_NAME || 'nhat_ky_ca_nhan' });
   await cleanLegacyIndexes();
+  await ensureAdminFromEnv();
   const port = Number(process.env.PORT || 3000);
   createApp().listen(port, () => console.log(`Nhật ký đang chạy tại http://localhost:${port}`));
 }

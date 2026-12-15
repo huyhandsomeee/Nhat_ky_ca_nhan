@@ -30,6 +30,7 @@ Website quản lý nhật ký cá nhân, dùng React, Rolldown, Express và Mong
 - Chủ bài nhận thông báo khi có người thả tim hoặc bình luận; người viết bình luận nhận thông báo khi có người trả lời hoặc thả cảm xúc.
 - Người viết bình luận có thể xóa bình luận của mình; chủ bài có thể xóa mọi bình luận trên bài.
 - Chuyển bài sang riêng tư sẽ ẩn bài và bình luận với người khác. Xóa bài sẽ xóa các bình luận đi kèm.
+- Tài khoản Admin có trang `/admin` để xem danh sách tài khoản đang hoạt động / đã chặn, chặn hoặc bỏ chặn tài khoản, và xóa tài khoản cùng dữ liệu liên quan.
 
 ## Yêu cầu
 
@@ -117,6 +118,9 @@ Mở <http://localhost:3000>.
 | `GET`, `PUT`, `DELETE` | `/api/drafts` | Tải, lưu hoặc xóa bản nháp nhật ký |
 | `GET` | `/api/notifications` | Xem thông báo bình luận và số lượng chưa đọc |
 | `POST` | `/api/notifications/:id/read`, `/api/notifications/read` | Đánh dấu một hoặc tất cả thông báo đã đọc |
+| `GET` | `/api/admin/users` | (Admin) Liệt kê tài khoản theo trạng thái (`active`, `blocked`, `all`) và từ khóa |
+| `PATCH` | `/api/admin/users/:id/block` | (Admin) Chặn hoặc bỏ chặn tài khoản |
+| `DELETE` | `/api/admin/users/:id` | (Admin) Xóa tài khoản và toàn bộ dữ liệu liên quan |
 
 Các API trả lỗi dưới dạng JSON. API bài riêng tư chỉ trả dữ liệu cho chủ bài; người khác nhận `404` để không tiết lộ bài có tồn tại hay không.
 

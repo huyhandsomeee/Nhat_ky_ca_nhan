@@ -62,8 +62,14 @@ test('users use username, password and a private user-selected display name', as
   assert.equal(user.validateSync(), undefined);
   assert.equal(user.username, 'huy123');
   assert.equal(user.displayName, 'Huy');
+  assert.equal(user.role, 'user');
+  assert.equal(user.isBlocked, false);
+  assert.equal(user.blockedAt, null);
   assert.equal(await user.comparePassword('secret123'), true);
   assert.equal(await user.comparePassword('wrong-secret'), false);
+
+  const invalidRole = new User({ username: 'badrole', password: hash, role: 'superadmin' });
+  assert.ok(invalidRole.validateSync().errors.role);
 });
 
 test('users store a bounded profile bio and optional avatar path', () => {

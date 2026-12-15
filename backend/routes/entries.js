@@ -25,6 +25,7 @@ router.get('/share-users', async (req, res, next) => {
     const pattern = new RegExp(escapeRegex(query), 'i');
     const users = await User.find({
       _id: { $nin: [req.user._id, ...blockedIds] },
+      isBlocked: { $ne: true },
       $or: [{ username: pattern }, { displayName: pattern }]
     }).select('username displayName avatarPath').sort({ username: 1 }).limit(12).lean();
     return res.json({ users: users.map((user) => ({ id: user._id, username: user.username, displayName: user.displayName || user.username, avatarPath: user.avatarPath })) });

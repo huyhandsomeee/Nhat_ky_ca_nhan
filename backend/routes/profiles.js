@@ -12,8 +12,8 @@ router.get('/:id', async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
 
   try {
-    const user = await User.findById(req.params.id).select('username displayName bio avatarPath').lean();
-    if (!user) return notFound(res);
+    const user = await User.findById(req.params.id).select('username displayName bio avatarPath isBlocked').lean();
+    if (!user || user.isBlocked) return notFound(res);
     const blocked = await isBlockRelationship(req.user?._id, user._id);
     const entries = blocked ? [] : await Entry.find({ visibility: 'public', author: user._id, ...publicEntryAccessFilter(req.user?._id) })
       .select('title content journalDate mood tags visibility createdAt author')

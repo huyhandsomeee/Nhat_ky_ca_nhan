@@ -22,7 +22,7 @@ export default function LoginPage() {
   const location = useLocation();
   const returnTo = location.state?.from || '/my-diary';
 
-  if (!loading && user && !user.needsProfileSetup) return <Navigate to="/my-diary" replace />;
+  if (!loading && user && !user.needsProfileSetup) return <Navigate to={user.role === 'admin' ? '/admin' : '/my-diary'} replace />;
   if (!loading && user?.needsProfileSetup) return <Navigate to="/setup-profile" replace />;
 
   function switchMode(newMode) {
@@ -41,7 +41,7 @@ export default function LoginPage() {
 
     try {
       if (mode === 'login') {
-        await login(username, password);
+        const res = await login(username, password); if (res.user?.role === 'admin') { navigate('/admin', { replace: true }); return; }
         navigate(returnTo, { replace: true });
       } else if (mode === 'register') {
         if (password !== confirmPassword) {

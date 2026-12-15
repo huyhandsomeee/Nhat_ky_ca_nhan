@@ -1,12 +1,21 @@
+const mongoose = require('mongoose');
 const Block = require('../models/Block');
+const User = require('../models/User');
 
 async function getHiddenAuthors(viewerId) {
-  if (!viewerId) return [];
-  const [blockers, blockedUsers] = await Promise.all([
-    Block.find({ blocked: viewerId }).distinct('blocker'),
-    Block.find({ blocker: viewerId }).distinct('blocked')
-  ]);
-  return [...new Map([...blockers, ...blockedUsers].map((id) => [String(id), id])).values()];
+  const queries = [];
+  if (viewerId) {
+    queries.push(
+      Block.find({ blocked: viewerId }).distinct('blocker'),
+      Block.find({ blocker: viewerId }).distinct('blocked')
+    );
+  }
+  if (mongoose.connection.readyState === 1) {
+    queries.push(User.find({ isBlocked: true }).distinct('_id'));
+  }
+  if (!queries.length) return [];
+  const results = await Promise.all(queries);
+  return [...new Map(results.flat().map((id) => [String(id), id])).values()];
 }
 
 async function isBlockRelationship(viewerId, authorId) {

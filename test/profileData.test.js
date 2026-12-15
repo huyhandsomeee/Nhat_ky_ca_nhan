@@ -12,8 +12,12 @@ test('authenticated profile serialization includes editable profile fields', () 
     avatarPath: '/api/avatars/avatar.png'
   }), {
     id: 'user-2', username: 'may', displayName: 'Mây', bio: 'Ghi chép mỗi ngày.',
-    avatarUrl: '/api/avatars/avatar.png', needsProfileSetup: false
+    avatarUrl: '/api/avatars/avatar.png', role: 'user', needsProfileSetup: false
   });
+
+  assert.equal(profileData?.toAuthUser({
+    _id: 'admin-1', username: 'admin', displayName: 'Quản trị', role: 'admin'
+  }).role, 'admin');
 });
 
 test('public profile serialization excludes credentials and private fields', () => {

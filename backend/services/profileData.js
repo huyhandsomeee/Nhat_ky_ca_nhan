@@ -5,6 +5,7 @@ function toAuthUser(user) {
     displayName: user.displayName || user.username,
     bio: user.bio || '',
     avatarUrl: user.avatarPath || null,
+    role: user.role === 'admin' ? 'admin' : 'user',
     needsProfileSetup: !String(user.displayName || '').trim()
   };
 }

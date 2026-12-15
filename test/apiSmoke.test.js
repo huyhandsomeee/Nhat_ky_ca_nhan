@@ -29,7 +29,7 @@ test('API reports session state and protects personal journal routes', async (t)
     assert.equal((await response.json()).error.code, 'AUTH_REQUIRED');
   }
 
-  for (const path of ['/api/entries/stats', '/api/social/saved', '/api/social/authors/507f1f77bcf86cd799439011']) {
+  for (const path of ['/api/entries/stats', '/api/social/saved', '/api/social/authors/507f1f77bcf86cd799439011', '/api/admin/users']) {
     const response = await fetch(`${baseUrl}${path}`);
     assert.equal(response.status, 401, `${path} requires authentication`);
     assert.equal((await response.json()).error.code, 'AUTH_REQUIRED');

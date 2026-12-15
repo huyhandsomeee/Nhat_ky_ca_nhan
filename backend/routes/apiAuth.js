@@ -106,6 +106,12 @@ router.post('/login', async (req, res, next) => {
       });
     }
 
+    if (user.isBlocked) {
+      return res.status(403).json({
+        error: { code: 'ACCOUNT_BLOCKED', message: 'Tài khoản này đã bị quản trị viên chặn.' }
+      });
+    }
+
     req.logIn(user, (loginError) => {
       if (loginError) return next(loginError);
       return res.json({
@@ -139,6 +145,11 @@ router.post('/reset-password', async (req, res, next) => {
     if (!user) {
       return res.status(404).json({
         error: { code: 'USER_NOT_FOUND', message: 'Không tìm thấy tài khoản với tên đăng nhập này.', fields: { username: 'Tài khoản không tồn tại.' } }
+      });
+    }
+    if (user.isBlocked) {
+      return res.status(403).json({
+        error: { code: 'ACCOUNT_BLOCKED', message: 'Tài khoản này đã bị quản trị viên chặn và không thể đặt lại mật khẩu.' }
       });
     }
 

@@ -8,7 +8,8 @@ function configurePassport() {
 
   passport.deserializeUser(async (id, done) => {
     try {
-      const user = await User.findById(id).select('_id username displayName bio avatarPath');
+      const user = await User.findById(id).select('_id username displayName bio avatarPath role isBlocked');
+      if (!user || user.isBlocked) return done(null, false);
       done(null, user);
     } catch (error) {
       done(error);

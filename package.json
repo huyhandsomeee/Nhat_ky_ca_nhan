@@ -11,6 +11,7 @@
     "dev": "node scripts/dev-frontend.mjs",
     "dev:server": "nodemon backend/server.js",
     "build": "node scripts/build-frontend.mjs",
+    "make-admin": "node scripts/make-admin.mjs",
     "test": "node --test"
   },
   "dependencies": {
