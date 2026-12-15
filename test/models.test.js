@@ -18,6 +18,7 @@ test('entry documents keep diary date, optional mood/tags, and private visibilit
   });
 
   assert.equal(entry.visibility, 'private');
+  assert.equal(entry.shareRestricted, false);
   assert.deepEqual(entry.tags, []);
   assert.equal(entry.mood, null);
   assert.equal(entry.validateSync(), undefined);
@@ -36,6 +37,22 @@ test('entry documents reject unsupported moods and visibility values', () => {
   const error = entry.validateSync();
   assert.ok(error.errors.mood);
   assert.ok(error.errors.visibility);
+});
+
+test('entry documents store supported per-user access grants', () => {
+  const entry = new Entry({
+    title: 'Ngày đầu tiên',
+    content: 'Một dòng ghi chép.',
+    journalDate: '2026-10-22',
+    author: '507f1f77bcf86cd799439011',
+    accessGrants: [{ user: '507f191e810c19729de860ea', role: 'COMMENTER' }]
+  });
+
+  assert.equal(entry.validateSync(), undefined);
+  assert.equal(entry.accessGrants[0].role, 'COMMENTER');
+
+  entry.accessGrants[0].role = 'OWNER';
+  assert.ok(entry.validateSync().errors['accessGrants.0.role']);
 });
 
 test('users use username, password and a private user-selected display name', async () => {

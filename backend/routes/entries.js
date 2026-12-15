@@ -4,14 +4,88 @@ const Entry = require('../models/Entry');
 const Comment = require('../models/Comment');
 const EntryLike = require('../models/EntryLike');
 const SavedEntry = require('../models/SavedEntry');
+const User = require('../models/User');
+const Block = require('../models/Block');
 const { moodsByDateFromLatestEntries, summarizeMoodWeek } = require('../domain/moodStats');
 const { buildDateTagFilter, isCalendarDate } = require('../domain/entrySearch');
 const { requireAuth, requireProfile } = require('../middleware/auth');
 const { MOODS, validateEntryInput, normalizeEntryInput, canDeleteComment } = require('../domain/entryRules');
-const { getHiddenAuthors, removeHiddenReactions } = require('../domain/blockAccess');
+const { getHiddenAuthors, isBlockRelationship, removeHiddenReactions } = require('../domain/blockAccess');
+const { ACCESS_ROLES, getEntryAccess, normalizeAccessRole } = require('../domain/entryAccess');
+const { validateGrantTarget } = require('../domain/accessGrantRules');
 
 const router = express.Router();
 router.use(requireAuth, requireProfile);
+
+router.get('/share-users', async (req, res, next) => {
+  const query = String(req.query.q || '').trim().replace(/^@/, '').slice(0, 60);
+  if (query.length < 2) return res.json({ users: [] });
+  try {
+    const blockedIds = await Block.find({ blocker: req.user._id }).distinct('blocked');
+    const pattern = new RegExp(escapeRegex(query), 'i');
+    const users = await User.find({
+      _id: { $nin: [req.user._id, ...blockedIds] },
+      $or: [{ username: pattern }, { displayName: pattern }]
+    }).select('username displayName avatarPath').sort({ username: 1 }).limit(12).lean();
+    return res.json({ users: users.map((user) => ({ id: user._id, username: user.username, displayName: user.displayName || user.username, avatarPath: user.avatarPath })) });
+  } catch (error) { return next(error); }
+});
+
+router.get('/:id/access', async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
+  try {
+    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id }).populate('accessGrants.user', 'username displayName avatarPath');
+    if (!entry) return notFound(res);
+    return res.json({ restricted: entry.shareRestricted, visibility: entry.visibility, grants: entry.accessGrants.filter((grant) => grant.user).map((grant) => ({ user: { id: grant.user._id, username: grant.user.username, displayName: grant.user.displayName || grant.user.username, avatarPath: grant.user.avatarPath }, role: grant.role })) });
+  } catch (error) { return next(error); }
+});
+
+router.patch('/:id/access', async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
+  if (typeof req.body?.restricted !== 'boolean') return validationResponse(res, [{ field: 'restricted', message: 'Chế độ truy cập không hợp lệ.' }]);
+  try {
+    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id });
+    if (!entry) return notFound(res);
+    entry.shareRestricted = req.body.restricted;
+    await entry.save();
+    return res.json({ restricted: entry.shareRestricted });
+  } catch (error) { return next(error); }
+});
+
+router.put('/:id/access/:userId', async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.userId)) return notFound(res);
+  const role = normalizeAccessRole(req.body?.role);
+  if (!role) return validationResponse(res, [{ field: 'role', message: `Vai trò cần là một trong: ${ACCESS_ROLES.join(', ')}.` }]);
+  try {
+    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id });
+    if (!entry) return notFound(res);
+    const selfGrant = validateGrantTarget(req.user._id, req.params.userId, false);
+    if (selfGrant) return res.status(400).json({ error: selfGrant });
+    const target = await User.findById(req.params.userId).select('_id');
+    if (!target) return notFound(res);
+    const blocked = await Block.exists({ blocker: req.user._id, blocked: target._id });
+    const invalidTarget = validateGrantTarget(req.user._id, target._id, Boolean(blocked));
+    if (invalidTarget) return res.status(400).json({ error: invalidTarget });
+    entry.accessGrants = entry.accessGrants.filter((grant) => String(grant.user) !== String(target._id));
+    entry.accessGrants.push({ user: target._id, role });
+    if (role !== 'BLOCKED') entry.shareRestricted = true;
+    await entry.save();
+    await entry.populate('accessGrants.user', 'username displayName avatarPath');
+    const grant = entry.accessGrants.find((item) => String(item.user?._id || item.user) === String(target._id));
+    return res.json({ grant: { user: { id: target._id, username: grant.user.username, displayName: grant.user.displayName || grant.user.username, avatarPath: grant.user.avatarPath }, role: grant.role } });
+  } catch (error) { return next(error); }
+});
+
+router.delete('/:id/access/:userId', async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.userId)) return notFound(res);
+  try {
+    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id });
+    if (!entry) return notFound(res);
+    entry.accessGrants = entry.accessGrants.filter((grant) => String(grant.user) !== req.params.userId);
+    await entry.save();
+    return res.status(204).end();
+  } catch (error) { return next(error); }
+});
 
 router.get('/stats', async (req, res, next) => {
   try {
@@ -106,13 +180,16 @@ router.post('/', async (req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id })
+    const entry = await Entry.findById(req.params.id)
       .populate('author', 'username displayName avatarPath');
-    if (!entry) return notFound(res);
+    const access = getEntryAccess(entry, req.user._id);
+    if (!entry || !access.canRead || (access.role !== 'OWNER' && await isBlockRelationship(req.user._id, entry.author))) return notFound(res);
     const hiddenAuthors = await getHiddenAuthors(req.user._id);
     const comments = await Comment.find({ entry: entry._id, author: { $nin: hiddenAuthors } }).populate('author', 'displayName').populate('reactions.user', 'displayName').sort({ createdAt: 1 });
     removeHiddenReactions(comments, hiddenAuthors);
-    return res.json({ entry, comments });
+    const entryData = entry.toObject();
+    delete entryData.accessGrants;
+    return res.json({ entry: { ...entryData, permissions: access }, comments });
   } catch (error) {
     return next(error);
   }
@@ -125,11 +202,14 @@ router.patch('/:id/visibility', async (req, res, next) => {
     return validationResponse(res, [{ field: 'visibility', message: 'Chế độ hiển thị không hợp lệ.' }]);
   }
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id });
+    const entry = await Entry.findById(req.params.id);
     if (!entry) return notFound(res);
+    if (String(entry.author) !== String(req.user._id)) return notFound(res);
     entry.visibility = visibility;
     await entry.save();
-    return res.json({ entry });
+    const entryData = entry.toObject();
+    delete entryData.accessGrants;
+    return res.json({ entry: entryData });
   } catch (error) {
     return next(error);
   }
@@ -138,13 +218,19 @@ router.patch('/:id/visibility', async (req, res, next) => {
 router.put('/:id', async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, author: req.user._id });
+    const entry = await Entry.findById(req.params.id);
     if (!entry) return notFound(res);
+    const access = getEntryAccess(entry, req.user._id);
+    if (!access.canEdit || (access.role !== 'OWNER' && await isBlockRelationship(req.user._id, entry.author))) return notFound(res);
     const errors = validateEntryInput(req.body, vietnameseToday());
     if (errors.length) return validationResponse(res, errors);
-    entry.set(normalizeEntryInput(req.body));
+    const normalized = normalizeEntryInput(req.body);
+    if (!access.canEdit || access.role !== 'OWNER') normalized.visibility = entry.visibility;
+    entry.set(normalized);
     await entry.save();
-    return res.json({ entry });
+    const entryData = entry.toObject();
+    delete entryData.accessGrants;
+    return res.json({ entry: entryData });
   } catch (error) {
     return next(error);
   }
@@ -168,8 +254,11 @@ router.delete('/:entryId/comments/:commentId', async (req, res, next) => {
   try {
     const entry = await Entry.findById(req.params.entryId);
     if (!entry) return notFound(res);
+    const access = getEntryAccess(entry, req.user._id);
+    if (!access.canRead || (access.role !== 'OWNER' && await isBlockRelationship(req.user._id, entry.author))) return notFound(res);
     const comment = await Comment.findOne({ _id: req.params.commentId, entry: entry._id });
     if (!comment) return notFound(res);
+    if (access.role !== 'OWNER' && String(comment.author) === String(req.user._id) && !access.canComment) return notFound(res);
 
     if (!canDeleteComment(comment, entry, req.user._id)) {
       if (entry.visibility === 'private') return notFound(res);
@@ -202,6 +291,10 @@ function validationResponse(res, errors) {
 
 function notFound(res) {
   return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy bài viết.' } });
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function vietnameseToday(now = new Date()) {

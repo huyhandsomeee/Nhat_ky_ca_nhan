@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Button from 'react-bootstrap/Button';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, jsonBody } from '../api';
 import { Field, InlineError, Loading } from '../components/ui';
@@ -19,11 +20,13 @@ export default function EntryFormPage() {
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [accessRole, setAccessRole] = useState(null);
 
   useEffect(() => {
     if (editing) {
       api(`/api/entries/${id}`).then(({ entry }) => {
         setForm({ title: entry.title, content: entry.content, journalDate: entry.journalDate, mood: entry.mood || '', tagsText: (entry.tags || []).map((tag) => `#${tag}`).join(', '), visibility: entry.visibility });
+        setAccessRole(entry.permissions?.role || null);
         setStatus('ready');
       }).catch((error) => { setSubmitError(error.message); setStatus('error'); });
       return;
@@ -103,14 +106,14 @@ export default function EntryFormPage() {
         <div className="editor-writing-footer"><span>{form.content.length.toLocaleString('vi-VN')} / 10.000 ký tự</span><span>{form.title.length} / 120 ký tự tiêu đề</span></div>
       </div>
       <div className="editor-publish-card">
-        <fieldset className="visibility-fieldset journal-visibility-fieldset">
+        {accessRole !== 'EDITOR' && <fieldset className="visibility-fieldset journal-visibility-fieldset">
           <legend>Ai có thể đọc trang viết này?</legend>
           <div className="visibility-options">
             <label className={`visibility-option ${form.visibility === 'private' ? 'selected' : ''}`}><input type="radio" name="visibility" value="private" checked={form.visibility === 'private'} onChange={() => update('visibility', 'private')} /><span className="visibility-icon" aria-hidden="true">◌</span><span><strong>Chỉ mình tôi</strong><small>Bài viết và bình luận chỉ bạn xem được.</small></span></label>
             <label className={`visibility-option ${form.visibility === 'public' ? 'selected' : ''}`}><input type="radio" name="visibility" value="public" checked={form.visibility === 'public'} onChange={() => update('visibility', 'public')} /><span className="visibility-icon" aria-hidden="true">◎</span><span><strong>Công khai</strong><small>Mọi người có thể đọc; người đăng nhập có thể bình luận.</small></span></label>
           </div>
-        </fieldset>
-        <div className="editor-submit-bar"><span>{form.visibility === 'private' ? '◌ Chỉ mình bạn có thể đọc' : '◎ Bài viết sẽ xuất hiện ở Góc chia sẻ'}</span><div className="form-actions"><Link className="text-link" to={editing ? `/entries/${id}` : '/my-diary'}>Hủy</Link><button className="button" type="submit" disabled={saving}>{saving ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Lưu trang viết'}</button></div></div>
+        </fieldset>}
+        <div className="editor-submit-bar"><span>{accessRole === 'EDITOR' ? 'Bạn đang chỉnh sửa bài theo quyền EDITOR' : form.visibility === 'private' ? '◌ Chỉ mình bạn có thể đọc' : '◎ Bài viết sẽ xuất hiện ở Góc chia sẻ'}</span><div className="form-actions"><Link className="text-link" to={editing ? `/entries/${id}` : '/my-diary'}>Hủy</Link><Button className="button" type="submit" disabled={saving}>{saving ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Lưu trang viết'}</Button></div></div>
       </div>
     </form>
   </section>;

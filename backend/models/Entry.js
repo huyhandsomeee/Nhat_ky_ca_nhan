@@ -15,6 +15,15 @@ const entrySchema = new mongoose.Schema({
   mood: { type: String, enum: [null, ...MOODS], default: null },
   tags: { type: [{ type: String, trim: true, maxlength: 30 }], default: [] },
   visibility: { type: String, enum: ['private', 'public'], default: 'private' },
+  shareRestricted: { type: Boolean, default: false },
+  accessGrants: {
+    type: [{
+      _id: false,
+      user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+      role: { type: String, enum: ['VIEWER', 'COMMENTER', 'EDITOR', 'BLOCKED'], required: true }
+    }],
+    default: []
+  },
   author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true });
 

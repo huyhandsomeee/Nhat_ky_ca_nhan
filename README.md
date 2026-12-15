@@ -18,6 +18,7 @@ Website quản lý nhật ký cá nhân, dùng React, Rolldown, Express và Mong
 - Đăng ký, đăng nhập và đặt lại mật khẩu với tài khoản tên đăng nhập & mật khẩu được mã hóa an toàn (bcrypt).
 - Lưu phiên làm việc trong MongoDB bằng cookie `HttpOnly`.
 - Tạo, sửa, xóa bài nhật ký; bài mới mặc định riêng tư.
+- Cấp quyền riêng trên bài công khai cho từng tài khoản: chỉ xem, bình luận, sửa hoặc chặn riêng bài đó; khi cấp quyền, chủ bài có thể giới hạn bài cho người được chọn để liên kết chuyển tiếp không mở quyền cho người khác.
 - Lưu tiêu đề, nội dung, ngày nhật ký, tâm trạng tùy chọn và các thẻ tự nhập.
 - Tìm bài trong nhật ký cá nhân hoặc trong các bài công khai.
 - Ai cũng đọc được bài công khai; người dùng đăng nhập có thể bình luận.
@@ -99,6 +100,9 @@ Mở <http://localhost:3000>.
 | `GET` | `/api/entries/calendar?month=YYYY-MM` | Đếm bài nhật ký theo ngày trong tháng |
 | `GET` | `/api/entries/stats` | Thống kê tháng và cảm xúc tuần của tôi |
 | `GET`, `PUT`, `DELETE` | `/api/entries/:id` | Đọc/sửa/xóa bài của tôi |
+| `GET` | `/api/entries/share-users?q=...` | Tìm tài khoản để cấp quyền bài viết |
+| `GET`, `PATCH` | `/api/entries/:id/access` | Xem quyền hoặc đổi chế độ công khai/giới hạn của bài do tôi sở hữu |
+| `PUT`, `DELETE` | `/api/entries/:id/access/:userId` | Gán/thay đổi vai trò hoặc thu hồi quyền trực tiếp |
 | `DELETE` | `/api/entries/:entryId/comments/:commentId` | Xóa bình luận theo quyền |
 | `GET` | `/api/public/entries` | Tìm và liệt kê bài công khai |
 | `GET` | `/api/public/entries/writers`, `/api/public/entries/authors?q=...` | Tác giả nổi bật hoặc gợi ý lọc tác giả |

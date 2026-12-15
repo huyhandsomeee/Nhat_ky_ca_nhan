@@ -21,5 +21,6 @@ try {
   await bundle.close();
 }
 await cp(path.join(root, 'frontend', 'index.html'), path.join(dist, 'index.html'));
+await cp(path.join(root, 'node_modules', 'bootstrap', 'dist', 'css', 'bootstrap.min.css'), path.join(assets, 'bootstrap.css'));
 await cp(path.join(root, 'frontend', 'src', 'styles.css'), path.join(assets, 'app.css'));
 console.log('Đã build frontend vào dist/.');

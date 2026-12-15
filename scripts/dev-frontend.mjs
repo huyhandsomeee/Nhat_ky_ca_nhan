@@ -24,6 +24,7 @@ watcher.on('event', (event) => {
 
 const app = express();
 app.use('/assets', express.static(assets));
+app.get('/assets/bootstrap.css', (_req, res) => res.sendFile(path.join(root, 'node_modules', 'bootstrap', 'dist', 'css', 'bootstrap.min.css')));
 app.get('/assets/app.css', (_req, res) => res.sendFile(path.join(frontend, 'src', 'styles.css')));
 app.get('*', (_req, res) => res.sendFile(path.join(frontend, 'index.html')));
 

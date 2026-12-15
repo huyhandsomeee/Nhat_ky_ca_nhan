@@ -9,6 +9,7 @@ const Block = require('../models/Block');
 const User = require('../models/User');
 const { requireAuth, requireProfile } = require('../middleware/auth');
 const { getHiddenAuthors, isBlockRelationship } = require('../domain/blockAccess');
+const { getEntryAccess, publicEntryAccessFilter } = require('../domain/entryAccess');
 
 const router = express.Router();
 router.use(requireAuth, requireProfile);
@@ -17,10 +18,10 @@ router.get('/saved', async (req, res, next) => {
   try {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
-    const saved = await SavedEntry.find({ user: req.user._id }).sort({ createdAt: -1 }).populate({ path: 'entry', match: { visibility: 'public' }, populate: { path: 'author', select: 'displayName avatarPath' } }).skip((page - 1) * limit).limit(limit + 1);
+    const saved = await SavedEntry.find({ user: req.user._id }).sort({ createdAt: -1 }).populate({ path: 'entry', match: { visibility: 'public', ...publicEntryAccessFilter(req.user._id) }, populate: { path: 'author', select: 'displayName avatarPath' } }).skip((page - 1) * limit).limit(limit + 1);
     const blockedAuthorIds = await getHiddenAuthors(req.user._id);
     const blockedSet = new Set(blockedAuthorIds.map(String));
-    const rows = saved.filter((item) => item.entry && !blockedSet.has(String(item.entry.author?._id)));
+    const rows = saved.filter((item) => item.entry && !blockedSet.has(String(item.entry.author?._id)) && getEntryAccess(item.entry, req.user._id).canRead);
     const hasMore = rows.length > limit;
     const visible = rows.slice(0, limit);
     const ids = visible.map((item) => item.entry._id);
@@ -37,7 +38,7 @@ router.get('/saved', async (req, res, next) => {
     ]);
     const likeMap = new Map(likes.map((item) => [String(item._id), item]));
     const followed = new Set(followedAuthors.map(String));
-    const entries = visible.map((item) => { const entry = item.entry.toObject(); const like = likeMap.get(String(entry._id)); return { ...entry, savedByMe: true, likeCount: like?.count || 0, likedByMe: Boolean(like?.liked), followedByMe: followed.has(String(entry.author?._id)) }; });
+    const entries = visible.map((item) => { const entry = item.entry.toObject(); delete entry.accessGrants; const like = likeMap.get(String(entry._id)); return { ...entry, permissions: getEntryAccess(item.entry, req.user._id), savedByMe: true, likeCount: like?.count || 0, likedByMe: Boolean(like?.liked), followedByMe: followed.has(String(entry.author?._id)) }; });
     return res.json({ entries, page, hasMore });
   } catch (error) { return next(error); }
 });
@@ -47,9 +48,12 @@ router.delete('/entries/:id/save', async (req, res, next) => saveEntry(req, res,
 async function saveEntry(req, res, next, enabled) {
   if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public' }).select('_id author');
+    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public' });
     if (!entry) return notFound(res);
     if (await isBlockRelationship(req.user._id, entry.author)) return notFound(res);
+    const access = getEntryAccess(entry, req.user._id);
+    if (!access.canRead) return notFound(res);
+    if (!access.canInteract) return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Vai trò của bạn không cho phép lưu bài viết.' } });
     if (enabled) await SavedEntry.updateOne({ user: req.user._id, entry: entry._id }, { $setOnInsert: { user: req.user._id, entry: entry._id } }, { upsert: true });
     else await SavedEntry.deleteOne({ user: req.user._id, entry: entry._id });
     return res.json({ saved: enabled });

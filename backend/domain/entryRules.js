@@ -1,6 +1,7 @@
 const MOODS = ['vui', 'biết ơn', 'bình yên', 'bình thường', 'buồn', 'lo lắng', 'tức giận', 'mệt mỏi'];
 const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 30;
+const { getEntryAccess } = require('./entryAccess');
 
 function validateEntryInput(input, today = new Date().toISOString().slice(0, 10)) {
   const errors = [];
@@ -36,10 +37,7 @@ function normalizeEntryInput(input) {
 }
 
 function canReadEntry(entry, userId) {
-  if (!entry) return false;
-  if (entry.visibility === 'public') return true;
-  if (!userId) return false;
-  return sameId(entry.author, userId);
+  return getEntryAccess(entry, userId).canRead;
 }
 
 function canDeleteComment(comment, entry, userId) {

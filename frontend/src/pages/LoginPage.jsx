@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Button from 'react-bootstrap/Button';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { Field, InlineError } from '../components/ui';
@@ -163,13 +164,13 @@ export default function LoginPage() {
           </Field>
         )}
 
-        <button className="button auth-submit-btn" type="submit" disabled={submitting}>
+        <Button className="button auth-submit-btn" type="submit" disabled={submitting}>
           {submitting ? 'Đang xử lý…' : (
             mode === 'login' ? 'Đăng nhập' :
             mode === 'register' ? 'Tạo tài khoản' :
             'Đặt lại mật khẩu'
           )}
-        </button>
+        </Button>
       </form>
 
       <div className="auth-switch-links">

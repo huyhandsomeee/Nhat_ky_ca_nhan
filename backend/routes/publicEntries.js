@@ -11,6 +11,7 @@ const { buildDateTagFilter, isCalendarDate } = require('../domain/entrySearch');
 const { buildVietnameseSearchPattern, escapeRegex } = require('../domain/vietnameseSearch');
 const { requireAuth, requireProfile } = require('../middleware/auth');
 const { canInteractWithEntry, normalizeReaction } = require('../domain/entryInteractionRules');
+const { getEntryAccess, publicEntryAccessFilter } = require('../domain/entryAccess');
 
 const router = express.Router();
 
@@ -25,7 +26,7 @@ router.get('/', async (req, res, next) => {
   try {
     const date = String(req.query.date || '').trim();
     if (date && !isCalendarDate(date)) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Ngày nhật ký không hợp lệ.' } });
-    const filter = { visibility: 'public', ...buildDateTagFilter({ date, tag: req.query.tag }) };
+    const filter = { visibility: 'public', ...buildDateTagFilter({ date, tag: req.query.tag }), ...publicEntryAccessFilter(req.user?._id) };
     const mood = String(req.query.mood || '').trim();
     const author = String(req.query.author || '').trim();
     const validAuthor = author && mongoose.isValidObjectId(author) ? new mongoose.Types.ObjectId(author) : null;
@@ -46,7 +47,7 @@ router.get('/', async (req, res, next) => {
       .populate('author', 'displayName username avatarPath')
       .sort(sort)
       .skip((page - 1) * limit)
-      .limit(limit + 1), Entry.countDocuments(filter), Entry.countDocuments({ visibility: 'public', author: { $nin: req.blockedAuthorIds } }), Entry.distinct('author', { visibility: 'public', author: { $nin: req.blockedAuthorIds } })]);
+      .limit(limit + 1), Entry.countDocuments(filter), Entry.countDocuments({ visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) }), Entry.distinct('author', { visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) })]);
     const hasMore = entries.length > limit;
     if (hasMore) entries.pop();
     const previewGroups = entries.length ? await Comment.aggregate([
@@ -87,8 +88,9 @@ router.get('/', async (req, res, next) => {
     const commentCountMap = new Map(commentCounts.map((item) => [String(item._id), item.count]));
     const entriesWithPreviews = entries.map((entry) => {
       const value = entry.toObject();
+      delete value.accessGrants;
       const like = likeMap.get(String(entry._id));
-      return { ...value, previewComments: previewsByEntry.get(String(entry._id)) || [], commentCount: commentCountMap.get(String(entry._id)) || 0, likeCount: like?.count || 0, likedByMe: Boolean(like?.liked), savedByMe: savedSet.has(String(entry._id)), followedByMe: followedSet.has(String(entry.author?._id)) };
+      return { ...value, permissions: getEntryAccess(entry, req.user?._id), previewComments: previewsByEntry.get(String(entry._id)) || [], commentCount: commentCountMap.get(String(entry._id)) || 0, likeCount: like?.count || 0, likedByMe: Boolean(like?.liked), savedByMe: savedSet.has(String(entry._id)), followedByMe: followedSet.has(String(entry.author?._id)) };
     });
     return res.json({ entries: entriesWithPreviews, date, page, hasMore, totalEntries, totalPublic, writerCount: authorIds.length });
   } catch (error) {
@@ -102,9 +104,12 @@ router.delete('/:id/like', requireAuth, requireProfile, async (req, res, next) =
 async function toggleLike(req, res, next, enabled) {
   if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public' }).select('author');
+    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public' });
     if (!entry) return notFound(res);
     if (await isBlockRelationship(req.user?._id, entry.author)) return notFound(res);
+    const access = getEntryAccess(entry, req.user._id);
+    if (!access.canRead) return notFound(res);
+    if (!access.canInteract) return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Vai trò của bạn không cho phép tương tác với bài viết.' } });
     if (enabled) {
       const result = await EntryLike.updateOne({ entry: entry._id, user: req.user._id }, { $setOnInsert: { entry: entry._id, user: req.user._id } }, { upsert: true });
       if (result.upsertedCount > 0) {
@@ -120,7 +125,7 @@ async function toggleLike(req, res, next, enabled) {
 router.get('/tags/suggestions', async (req, res, next) => {
   try {
     const query = String(req.query.q || '').trim().replace(/^#+/, '').slice(0, 30);
-    const pipeline = [{ $match: { visibility: 'public', author: { $nin: req.blockedAuthorIds } } }, { $unwind: '$tags' }];
+    const pipeline = [{ $match: { visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) } }, { $unwind: '$tags' }];
     if (query) pipeline.push({ $match: { tags: { $regex: escapeRegex(query), $options: 'i' } } });
     pipeline.push(
       { $group: { _id: '$tags', uses: { $sum: 1 } } },
@@ -136,13 +141,13 @@ router.get('/writers', async (req, res, next) => {
   try {
     const showAll = req.query.all === 'true';
     const [writers, writerIds] = await Promise.all([Entry.aggregate([
-      { $match: { visibility: 'public', author: { $nin: req.blockedAuthorIds } } },
+      { $match: { visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) } },
       { $group: { _id: '$author', publicEntryCount: { $sum: 1 } } },
       { $sort: { publicEntryCount: -1, _id: 1 } },
       ...(!showAll ? [{ $limit: 3 }] : []),
       { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } }, { $unwind: '$user' },
       { $project: { _id: 1, displayName: { $ifNull: ['$user.displayName', 'Người viết'] }, username: '$user.username', avatarPath: '$user.avatarPath', publicEntryCount: 1 } }
-    ]), Entry.distinct('author', { visibility: 'public', author: { $nin: req.blockedAuthorIds } })]);
+    ]), Entry.distinct('author', { visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) })]);
     return res.json({ writers, totalWriters: writerIds.length });
   } catch (error) { return next(error); }
 });
@@ -155,7 +160,7 @@ router.get('/authors', async (req, res, next) => {
       { 'user.username': { $regex: escapeRegex(query), $options: 'i' } }
     ] } : null;
     const pipeline = [
-      { $match: { visibility: 'public', author: { $nin: req.blockedAuthorIds } } }, { $group: { _id: '$author', publicEntryCount: { $sum: 1 } } },
+      { $match: { visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) } }, { $group: { _id: '$author', publicEntryCount: { $sum: 1 } } },
       { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } }, { $unwind: '$user' }
     ];
     if (match) pipeline.push({ $match: match });
@@ -167,9 +172,10 @@ router.get('/authors', async (req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public', author: { $nin: req.blockedAuthorIds } })
+    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) })
       .populate('author', 'displayName username bio avatarPath');
     if (!entry) return notFound(res);
+    if (!getEntryAccess(entry, req.user?._id).canRead) return notFound(res);
     const comments = await Comment.find({ entry: entry._id, author: { $nin: req.blockedAuthorIds } })
       .populate('author', 'displayName avatarPath')
       .populate('reactions.user', 'displayName')
@@ -180,7 +186,9 @@ router.get('/:id', async (req, res, next) => {
       req.user?._id ? EntryLike.exists({ entry: entry._id, user: req.user._id }) : false,
       req.user?._id ? SavedEntry.exists({ entry: entry._id, user: req.user._id }) : false
     ]);
-    return res.json({ entry: { ...entry.toObject(), likeCount, likedByMe: Boolean(likedByMe), savedByMe: Boolean(savedByMe) }, comments });
+    const entryData = entry.toObject();
+    delete entryData.accessGrants;
+    return res.json({ entry: { ...entryData, permissions: getEntryAccess(entry, req.user?._id), likeCount, likedByMe: Boolean(likedByMe), savedByMe: Boolean(savedByMe) }, comments });
   } catch (error) {
     return next(error);
   }
@@ -195,8 +203,10 @@ router.post('/:id/comments', requireAuth, requireProfile, async (req, res, next)
   }
 
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public', author: { $nin: req.blockedAuthorIds } });
+    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) });
     if (!entry) return notFound(res);
+    const access = getEntryAccess(entry, req.user._id);
+    if (!access.canComment || await isBlockRelationship(req.user._id, entry.author)) return notFound(res);
     if (parentCommentId && !mongoose.isValidObjectId(parentCommentId)) return notFound(res);
     const parentComment = parentCommentId
       ? await Comment.findOne({ _id: parentCommentId, entry: entry._id, author: { $nin: req.blockedAuthorIds } }).select('author')
@@ -229,8 +239,8 @@ router.post('/:id/comments/:commentId/reactions', requireAuth, requireProfile, a
   const emoji = req.body?.emoji === null ? null : normalizeReaction(req.body?.emoji);
   if (req.body?.emoji !== null && !emoji) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Biểu tượng cảm xúc không được hỗ trợ.' } });
   try {
-    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public', author: { $nin: req.blockedAuthorIds } });
-    if (!entry || !canInteractWithEntry(entry)) return notFound(res);
+    const entry = await Entry.findOne({ _id: req.params.id, visibility: 'public', author: { $nin: req.blockedAuthorIds }, ...publicEntryAccessFilter(req.user?._id) });
+    if (!entry || !canInteractWithEntry(entry, req.user._id) || await isBlockRelationship(req.user._id, entry.author)) return notFound(res);
     const comment = await Comment.findOne({ _id: req.params.commentId, entry: entry._id, author: { $nin: req.blockedAuthorIds }, deleted: false });
     if (!comment) return notFound(res);
     const previousEmoji = comment.reactions.find((reaction) => String(reaction.user) === String(req.user._id))?.emoji;
